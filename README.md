@@ -1,6 +1,25 @@
 <p align="center"><img src="docs/brand/splitin-logo.png" alt="SplitIn" width="96" height="96"></p>
 
-# Group Share
+# My Circle · Group Share
+
+**Share an app preview with a small group for a limited time.**
+
+![Group Share admin page with invitees, destination, duration and Share controls](docs/screenshots/overview.png)
+
+*Local preview with example addresses and a loopback destination. No invitation was sent.*
+
+[Run the example](#quick-start-from-source) · [Access rules](#how-access-works) · [Library](#library-api) · [Operations](#deployment-and-operations)
+
+## Try a private review
+
+Use a short-lived share for tomorrow’s design critique, a seven-day test of an internal dashboard or a longer pilot restricted to a team network. Decide who should see the app and where they can connect from before creating the link.
+
+1. Start the [local preview](examples/local-preview/README.md) using the commands below. Open the operator page and enter the **local demo** token.
+2. Enter the reviewer in **Who**, the app address in **Where** and the review window in **How long**. Check existing group membership before sharing.
+3. Run `npm run smoke` to compare allowed access with an outsider, a disallowed network and a revoked link. This exercise works without configuring public DNS.
+4. For a real review, connect an identity delivery adapter, configure your domain and confirm the gateway can reach the intended upstream. Revoke the share as soon as the review ends.
+
+### How the gateway fits
 
 Private app links with an invite list, network restrictions and an expiry date.
 `@splitin/group-share` is a Node.js library, CLI and reverse-proxy gateway. It creates
@@ -45,8 +64,8 @@ and revocation. Recipients use the generated subdomain and email-code sign-in.
 Requires Node.js 20 or later; CI checks Node 22 and 24.
 
 ```sh
-git clone https://github.com/splitintech/group-share.git
-cd group-share
+git clone https://github.com/splitintech/my-circle.git
+cd my-circle
 npm ci
 npm test
 npm run build
