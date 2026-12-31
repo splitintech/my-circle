@@ -65,6 +65,24 @@ Install the candidate gateway/package outside the workspace. If the declared npm
 - Run `npm run check:topology` with OpenSSL and IPv4/IPv6 loopback available. It creates a disposable store and temporary TLS certificate, starts the installed gateway and fixtures, tests recipient behavior, then removes them.
 - The [Group Share workflow](../../.github/workflows/ci.yml) runs the same checks on Node.js 22 and 24.
 
+### Toolchain audit
+
+The original lockfile reported three critical, one moderate and one low finding.
+Vitest 4.1.12 is the first patched Vitest 4 release for the affected mocker and
+removes the dependency on Tinypool. Vite stays on the existing major at patched
+version 7.3.8. The scoped tsup override selects esbuild 0.28.1 because the tsup
+8 line declares esbuild 0.27. These packages are development tools. The updated
+lockfile returned zero findings at every severity in `npm audit`.
+[Vitest advisory](https://github.com/advisories/GHSA-qxg6-89mg-rqv8) ·
+[Tinypool advisory](https://github.com/advisories/GHSA-85c8-ppgw-ccpr) ·
+[Vite advisory](https://github.com/advisories/GHSA-p4f5-76q4-ffq7) ·
+[esbuild advisory](https://github.com/advisories/GHSA-g7r4-m6w7-qqqr)
+
+GitHub's dependency-review job requires Dependency Graph to be enabled in the
+repository settings. The npm result covers the audited lockfile and applicable
+registry advisories at the time of the run.
+[GitHub Dependency Graph setup](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/enable-dependency-graph)
+
 ### Deployment acceptance
 
 The deployment owner still needs to attach the real upstream, DNS and certificate,
