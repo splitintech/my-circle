@@ -78,7 +78,7 @@
     "tough-cookie": "^6.1.1",
     "tsup": "^8.5.0",
     "typescript": "^5.8.3",
-    "vite": "^7.3.8",
+    "vite": "^8.4.6",
     "vitest": "^4.1.12"
   },
   "overrides": {
