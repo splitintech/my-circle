@@ -22,4 +22,10 @@ jobs:
       - run: npm run build
       - run: npm run smoke
       - run: npm run check:packed
+      - if: matrix.node == 22
+        run: npm run check:topology
+      - if: matrix.node == 24
+        run: |
+          npx playwright install --with-deps chromium
+          npm run check:topology -- --browser
       - run: python3 scripts/check-migration.py

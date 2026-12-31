@@ -188,7 +188,7 @@ describe("three-ask admin share", () => {
     expect(group?.cidrs).toContain("198.51.100.44/32");
   });
 
-  it("merges GROUP_SHARE_DEFAULT_CIDRS when seeding an empty group", async () => {
+  it("merges default CIDRs with the IPv6 operator host when seeding an empty group", async () => {
     const groups = new MemoryGroupStore();
     const shares = new MemoryShareStore();
     const config: GatewayConfig = {
@@ -206,7 +206,7 @@ describe("three-ask admin share", () => {
       req(BASE, ADMIN_QUICK_SHARE_PATH, {
         method: "POST",
         cookie: operatorCookie(),
-        remoteAddress: "198.51.100.9",
+        remoteAddress: "2001:db8::9",
         body: "emails=ada%40example.com&originUrl=http%3A%2F%2F127.0.0.1%3A4010&ttlDays=1",
       }),
       config,
@@ -214,7 +214,7 @@ describe("three-ask admin share", () => {
     expect(res.status).toBe(200);
     const group = await groups.get(DEFAULT_GROUP_ID);
     expect(group?.cidrs).toContain("203.0.113.0/24");
-    expect(group?.cidrs).toContain("198.51.100.9/32");
+    expect(group?.cidrs).toContain("2001:db8::9/128");
   });
 
   it("refuses quick-share without Who or Where", async () => {

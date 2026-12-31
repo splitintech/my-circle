@@ -23,9 +23,9 @@
 | Spoofed `X-Forwarded-For` | Ignored unless `socket.remoteAddress` is in `GROUP_SHARE_TRUSTED_PROXIES` |
 | IPv4-mapped IPv6 bypass | `::ffff:x.x.x.x` is normalized before the CIDR test |
 | Trusted-proxy misconfiguration | Default is no trusted proxies; operator must list them |
-| Open redirect after sign-in | `next` must be a same-host path |
-| Secret in logs | HMAC secret is never written; email codes are written only on stderr in local deliver |
-| Revocation / expiry | Share row `revokedAt` / `expiresAt` is 404 on the next request |
+| Open redirect after sign-in | `next` must be a same-host path. OIDC restores it from signed state tied to the initiating browser. |
+| Secrets in logs | Gateway access events use an allowlist of fields. The local preview prints demo email codes. On a deployed proxy and relay, omit authentication query strings and message bodies. |
+| Revocation / expiry | Share row `revokedAt` / `expiresAt` is 404 on the next request. Protected responses request no storage by caches. |
 | Cross-subdomain cookies | No `Domain` attribute; production uses `__Host-` |
 | Stolen operator cookie | Operator cookie is HMAC'd separately (`group-share-op` / `__Host-group-share-op`); recipient sessions cannot open admin |
 | AirDrop / forwarded URL treated as access | Device share sheet only sends the URL; invite list and CIDR still run |

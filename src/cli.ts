@@ -1,10 +1,9 @@
-#!/usr/bin/env node
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { GroupNotFoundError, GroupShareError } from "./core/errors";
 import { shareUrl } from "./core/label";
-import { EmailCodeIdentity, directoryFromJson } from "./identity/index";
+import { codeRelay } from "./identity/code-relay";
+import { EmailCodeIdentity, OidcIdentity, directoryFromJson } from "./identity/index";
 import { mintShare } from "./server";
 import { FileGroupStore, FileShareStore, defaultDataPaths } from "./store/file";
 import { listenGateway } from "./gateway/server";
@@ -28,6 +27,41 @@ function arg(name: string, argv: string[]): string | undefined {
   return argv[index + 1];
 }
 
+function publicPort(): number | undefined {
+  const value = process.env.GROUP_SHARE_PUBLIC_PORT;
+  if (!value) return undefined;
+  const port = Number(value);
+  if (!/^\d+$/.test(value) || port < 1 || port > 65535) {
+    throw new Error("GROUP_SHARE_PUBLIC_PORT must be an integer from 1 to 65535.");
+  }
+  return port;
+}
+
+async function identityProvider(secret: string, groups: FileGroupStore) {
+  const kind = process.env.GROUP_SHARE_IDENTITY ?? "email-code";
+  if (kind === "oidc") {
+    const issuer = process.env.GROUP_SHARE_OIDC_ISSUER;
+    const clientId = process.env.GROUP_SHARE_OIDC_CLIENT_ID;
+    const clientSecret = process.env.GROUP_SHARE_OIDC_CLIENT_SECRET;
+    if (!issuer || !clientId || !clientSecret) {
+      throw new Error("OIDC requires GROUP_SHARE_OIDC_ISSUER, GROUP_SHARE_OIDC_CLIENT_ID and GROUP_SHARE_OIDC_CLIENT_SECRET.");
+    }
+    if (process.env.GROUP_SHARE_SECURE === "0") throw new Error("CLI OIDC requires a public HTTPS endpoint.");
+    return OidcIdentity.discover({ issuer, clientId, clientSecret, secret });
+  }
+  if (kind !== "email-code") throw new Error("GROUP_SHARE_IDENTITY must be email-code or oidc.");
+  const directoryPath = process.env.GROUP_SHARE_DIRECTORY;
+  return new EmailCodeIdentity({
+    secret,
+    directory: directoryPath ? directoryFromJson(readFileSync(directoryPath, "utf8")) : [],
+    isKnown: async (email) => {
+      const all = await groups.list();
+      return all.some((group) => group.members.includes(email));
+    },
+    deliverCode: codeRelay(process.env.GROUP_SHARE_DELIVERY_URL, process.env.GROUP_SHARE_DELIVERY_TOKEN),
+  });
+}
+
 function usage(): string {
   return `group-share — private share subdomains
 
@@ -35,7 +69,7 @@ Usage:
   group-share serve
   group-share groups add <groupId> <email>
   group-share allow <groupId> <cidr>
-  group-share share --group <groupId> --origin <url>
+  group-share share --group <groupId> --origin <url> [--ttl <seconds>]
   group-share revoke <label>
 
 Admin UI is the parent host (or http://127.0.0.1:PORT). Recipients open the minted subdomain.
@@ -81,12 +115,16 @@ async function main(argv = process.argv.slice(2)): Promise<number> {
       process.stderr.write(usage());
       return 1;
     }
-    const ttl = arg("--ttl", argv);
-    const expiresAt = ttl ? Date.now() + Number(ttl) * 1000 : null;
+    const ttl = Number(arg("--ttl", argv));
+    const expiresAt = argv.includes("--ttl") ? Date.now() + ttl * 1000 : null;
+    if (expiresAt !== null && (!Number.isSafeInteger(expiresAt) || ttl <= 0)) {
+      throw new Error("--ttl requires a positive duration in seconds.");
+    }
+    const port = publicPort();
     const share = await mintShare({ groups, shares }, { groupId, originUrl, expiresAt });
     const base = process.env.GROUP_SHARE_BASE_DOMAIN ?? "share.example.test";
     const protocol = process.env.GROUP_SHARE_SECURE === "0" ? "http" : "https";
-    process.stdout.write(`${shareUrl(share.label, base, protocol)}\n`);
+    process.stdout.write(`${shareUrl(share.label, base, protocol, port)}\n`);
     return 0;
   }
 
@@ -118,22 +156,9 @@ async function main(argv = process.argv.slice(2)): Promise<number> {
       .split(",")
       .map((part) => part.trim())
       .filter(Boolean);
-    const directoryPath = process.env.GROUP_SHARE_DIRECTORY;
-    const emails = directoryPath
-      ? [...directoryFromJson(readFileSync(directoryPath, "utf8"))]
-      : [];
-    const identity = new EmailCodeIdentity({
-      secret,
-      directory: emails,
-      isKnown: async (email) => {
-        const all = await groups.list();
-        return all.some((group) => group.members.includes(email));
-      },
-      deliverCode: (info) => {
-        process.stderr.write(`[group-share] code for ${info.email} on ${info.label}\n`);
-      },
-    });
-    await listenGateway(
+    const portForLinks = publicPort();
+    const identity = await identityProvider(secret, groups);
+    const { url } = await listenGateway(
       {
         baseDomain,
         secret,
@@ -142,13 +167,17 @@ async function main(argv = process.argv.slice(2)): Promise<number> {
         identity,
         trustedProxies,
         defaultCidrs,
+        publicPort: portForLinks,
+        onAccess: process.env.GROUP_SHARE_ACCESS_LOG === "1" ? (event) => {
+          process.stderr.write(`${JSON.stringify({ timestamp: new Date().toISOString(), ...event })}\n`);
+        } : undefined,
         secureCookies: process.env.GROUP_SHARE_SECURE !== "0",
         operatorToken: process.env.GROUP_SHARE_OPERATOR_TOKEN || secret,
       },
       port,
       host,
     );
-    process.stderr.write(`group-share listening on ${host}:${port} for *.${baseDomain}\n`);
+    process.stderr.write(`group-share listening on ${url} for *.${baseDomain}\n`);
     return new Promise(() => undefined);
   }
 
@@ -157,21 +186,3 @@ async function main(argv = process.argv.slice(2)): Promise<number> {
 }
 
 export { main };
-
-const isDirect = process.argv[1]?.includes("cli");
-if (isDirect) {
-  main().then(
-    (code) => {
-      if (typeof code === "number") process.exitCode = code;
-    },
-    (error) => {
-      const message = error instanceof GroupShareError || error instanceof GroupNotFoundError
-        ? error.message
-        : error instanceof Error
-          ? error.message
-          : String(error);
-      process.stderr.write(`${message}\n`);
-      process.exitCode = 1;
-    },
-  );
-}

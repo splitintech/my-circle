@@ -1,7 +1,7 @@
 import { handleAdminRequest } from "../admin/handler";
-import { decideAccess, shareIsLive } from "../core/access";
+import { decideAccess, shareInactiveReason } from "../core/access";
 import { resolveClientIp } from "../core/client-ip";
-import { parseShareHost } from "../core/label";
+import { parseShareHost, shareUrl } from "../core/label";
 import {
   cookieName,
   parseCookieHeader,
@@ -10,7 +10,7 @@ import {
   stripCookie,
   verifySession,
 } from "../core/session";
-import type { Identity } from "../core/types";
+import type { AccessDecision, Identity } from "../core/types";
 import type { IdentityProvider } from "../identity/types";
 import type { GroupStore, ShareStore } from "../store/types";
 import { shareJs, UI_CSS_PATH, UI_JS_PATH, waitlistCss } from "../ui/assets";
@@ -19,6 +19,7 @@ import { statusPage } from "../ui/recipient";
 export const SIGNIN_PATH = "/__group-share/signin";
 export const VERIFY_PATH = "/__group-share/verify";
 export const CALLBACK_PATH = "/__group-share/callback";
+const AUTH_HEADERS = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
 export interface GatewayConfig {
@@ -33,6 +34,8 @@ export interface GatewayConfig {
   sessionTtlMs?: number;
   operatorToken?: string;
   shareProtocol?: "http" | "https";
+  publicPort?: number;
+  onAccess?: (event: GatewayAccessEvent) => void;
   /** Merged into an empty group CIDR list before quick-share mints. */
   defaultCidrs?: readonly string[];
 }
@@ -45,11 +48,24 @@ export interface GatewayRequest {
   body?: string;
 }
 
+type DenialReason = Extract<AccessDecision, { allow: false }>["reason"];
+type GatewayOutcome = DenialReason | "share-revoked" | "share-expired" | "sign-in-required"
+  | "identity-started" | "identity-completed" | "identity-rejected" | "identity-unavailable"
+  | "origin-response" | "origin-unreachable";
+
+export interface GatewayAccessEvent {
+  label: string;
+  clientIp: string | null;
+  outcome: GatewayOutcome;
+  status: number;
+}
+
 export interface GatewayResponse {
   status: number;
   headers: Record<string, string>;
   body: string;
   setCookie?: string;
+  access?: Omit<GatewayAccessEvent, "status">;
   proxy?: { originUrl: string; path: string; method: string; headers: Record<string, string> };
 }
 
@@ -62,7 +78,7 @@ function header(headers: GatewayRequest["headers"], name: string): string | unde
 function page(status: number, title: string, message: string, extraHeaders: Record<string, string> = {}): GatewayResponse {
   return {
     status,
-    headers: { "content-type": "text/html; charset=utf-8", ...extraHeaders },
+    headers: { "content-type": "text/html; charset=utf-8", ...AUTH_HEADERS, ...extraHeaders },
     body: statusPage(title, message),
   };
 }
@@ -95,6 +111,7 @@ function uiAsset(pathname: string): GatewayResponse | null {
 
 export function safeNextPath(raw: string | null | undefined): string {
   if (!raw) return "/";
+  if (/[\x00-\x20\x7f]/.test(raw)) return "/";
   if (!raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\")) return "/";
   if (raw.includes("://")) return "/";
   return raw;
@@ -111,19 +128,44 @@ export async function handleGatewayRequest(
   if (asset) return asset;
 
   const label = parseShareHost(host, config.baseDomain);
+  const scheme = config.shareProtocol ?? (config.secureCookies ? "https" : "http");
+  const publicAddress = new URL(`${scheme}://${config.baseDomain}`);
+  if (config.publicPort) publicAddress.port = String(config.publicPort);
+  const federated = config.identity.callbackLabel !== undefined;
   if (!label) {
+    if (host.toLowerCase() === publicAddress.host && url.pathname === CALLBACK_PATH && federated) {
+      const target = req.method === "GET" ? config.identity.callbackLabel?.(url.searchParams) : null;
+      if (!target) return page(403, "Sign-in failed", "Start sign-in again from your share link.");
+      const location = new URL(CALLBACK_PATH, shareUrl(target, config.baseDomain, scheme, config.publicPort));
+      for (const key of ["code", "state", "error", "iss"]) {
+        const value = url.searchParams.get(key);
+        if (value) location.searchParams.set(key, value);
+      }
+      return { status: 302, headers: { ...AUTH_HEADERS, location: location.href }, body: "" };
+    }
     if (isAdminHost(host, config.baseDomain)) {
       return handleAdminRequest(req, config);
     }
     return page(404, "Not a share", "The parent host is the admin. Open a minted share subdomain.");
   }
+  const clientIp = resolveClientIp({
+    remoteAddress: req.remoteAddress,
+    forwardedFor: header(req.headers, "x-forwarded-for"),
+    trustedProxies: config.trustedProxies,
+  });
+  const record = (outcome: GatewayOutcome, response: GatewayResponse): GatewayResponse => ({
+    ...response, access: { label, clientIp, outcome },
+  });
   const share = await config.shares.get(label);
-  if (!shareIsLive(share, now)) {
-    return page(404, "Not found", "This share does not exist.");
+  const inactive = shareInactiveReason(share, now);
+  if (!share || inactive) {
+    return record(inactive ?? "share-missing", page(404, "Not found", "This share does not exist."));
   }
 
   const name = cookieName(config.secureCookies);
-  const token = parseCookieHeader(header(req.headers, "cookie"), name);
+  const cookies = header(req.headers, "cookie");
+  const flowCookieName = `${name}-oidc`;
+  const token = parseCookieHeader(cookies, name);
   const session = token ? verifySession(token, config.secret, now) : null;
   const identityFromCookie =
     session && session.label === label ? { email: session.email } : null;
@@ -136,43 +178,48 @@ export async function handleGatewayRequest(
     if (!url.searchParams.get("next") && body.get("next")) {
       body.set("next", safeNextPath(body.get("next")));
     }
+    const redirectUri = federated ? new URL(CALLBACK_PATH, publicAddress).href : `${scheme}://${host}${CALLBACK_PATH}`;
     const result = await config.identity.start({
       label,
       next: body.get("next") || next,
       method: req.method.toUpperCase(),
       body,
       query: url.searchParams,
-      redirectUri: `${config.secureCookies ? "https" : "http"}://${host}${CALLBACK_PATH}`,
+      redirectUri,
+      callback: url.pathname === CALLBACK_PATH,
+      flowCookie: parseCookieHeader(cookies, flowCookieName),
     });
 
     if (result.type === "redirect") {
-      return { status: 302, headers: { location: result.location }, body: "" };
+      return record("identity-started", {
+        status: 302,
+        headers: { ...AUTH_HEADERS, location: result.location },
+        body: "",
+        setCookie: result.flowCookie ? setCookieHeader(flowCookieName, result.flowCookie, {
+          secure: config.secureCookies, maxAgeSec: 600,
+        }) : undefined,
+      });
     }
     if (result.type === "html") {
-      return {
+      return record(result.status === 503 ? "identity-unavailable" : result.status >= 400 ? "identity-rejected" : "identity-started", {
         status: result.status,
-        headers: { "content-type": "text/html; charset=utf-8" },
+        headers: { "content-type": "text/html; charset=utf-8", ...AUTH_HEADERS },
         body: result.body,
-      };
+      });
     }
-    return issueSession(result.identity, label, safeNextPath(body.get("next") || next), config, now);
+    return record("identity-completed", issueSession(result.identity, label, safeNextPath(result.next ?? (body.get("next") || next)), config, now));
   }
 
   if (!identityFromCookie) {
     const next = safeNextPath(`${url.pathname}${url.search}`);
-    return {
+    return record("sign-in-required", {
       status: 302,
-      headers: { location: `${SIGNIN_PATH}?next=${encodeURIComponent(next)}` },
+      headers: { ...AUTH_HEADERS, location: `${SIGNIN_PATH}?next=${encodeURIComponent(next)}` },
       body: "",
-    };
+    });
   }
 
   const group = await config.groups.get(share.groupId);
-  const clientIp = resolveClientIp({
-    remoteAddress: req.remoteAddress,
-    forwardedFor: header(req.headers, "x-forwarded-for"),
-    trustedProxies: config.trustedProxies,
-  });
   const decision = decideAccess({
     share,
     group,
@@ -187,23 +234,27 @@ export async function handleGatewayRequest(
         : decision.reason === "ip-denied"
           ? "Open this from the office network or VPN."
           : "Access denied.";
-    return page(decision.status, "Forbidden", message);
+    return record(decision.reason, page(decision.status, "Forbidden", message));
   }
 
   const forwarded: Record<string, string> = {};
   for (const [key, value] of Object.entries(req.headers)) {
     if (value == null) continue;
     const lower = key.toLowerCase();
-    if (lower === "host" || lower === "authorization") continue;
+    if (lower === "host" || lower === "authorization" || lower === "forwarded" ||
+        lower === "x-real-ip" || lower.startsWith("x-forwarded-")) continue;
     if (lower === "cookie") {
-      const stripped = stripCookie(Array.isArray(value) ? value.join("; ") : value, name);
+      const stripped = stripCookie(stripCookie(cookies, name), flowCookieName);
       if (stripped) forwarded.cookie = stripped;
       continue;
     }
     forwarded[key] = Array.isArray(value) ? value.join(", ") : value;
   }
 
-  return {
+  if (clientIp) forwarded["x-forwarded-for"] = clientIp;
+  forwarded["x-forwarded-host"] = new URL(shareUrl(label, config.baseDomain, scheme, config.publicPort)).host;
+  forwarded["x-forwarded-proto"] = scheme;
+  return record("origin-response", {
     status: 200,
     headers: {},
     body: "",
@@ -213,7 +264,7 @@ export async function handleGatewayRequest(
       method: req.method,
       headers: forwarded,
     },
-  };
+  });
 }
 
 function issueSession(
@@ -228,7 +279,7 @@ function issueSession(
   const name = cookieName(config.secureCookies);
   return {
     status: 302,
-    headers: { location: next },
+    headers: { ...AUTH_HEADERS, location: next },
     body: "",
     setCookie: setCookieHeader(name, token, {
       secure: config.secureCookies,

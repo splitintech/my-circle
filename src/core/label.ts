@@ -45,6 +45,7 @@ export function parseShareHost(hostHeader: string, baseDomain: string): string |
   return label;
 }
 
-export function shareUrl(label: string, baseDomain: string, protocol = "https"): string {
-  return `${protocol}://${label}.${baseDomain}`;
+export function shareUrl(label: string, baseDomain: string, protocol = "https", port?: number): string {
+  const url = `${protocol}://${label}.${baseDomain}`;
+  return port ? `${url}:${port}` : url;
 }

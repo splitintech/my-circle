@@ -119,8 +119,8 @@ describe("access", () => {
         identity: { email: "ada@example.com" },
         clientIp: "203.0.113.10",
         now: 100,
-      }).status,
-    ).toBe(404);
+      }),
+    ).toMatchObject({ status: 404 });
     expect(
       decideAccess({
         share: liveShare({ expiresAt: 50 }),
@@ -128,8 +128,8 @@ describe("access", () => {
         identity: { email: "ada@example.com" },
         clientIp: "203.0.113.10",
         now: 100,
-      }).reason,
-    ).toBe("share-missing");
+      }),
+    ).toMatchObject({ reason: "share-missing" });
     expect(
       decideAccess({
         share,
@@ -137,8 +137,8 @@ describe("access", () => {
         identity: { email: "bob@example.com" },
         clientIp: "203.0.113.10",
         now: 100,
-      }).reason,
-    ).toBe("not-invited");
+      }),
+    ).toMatchObject({ reason: "not-invited" });
     expect(
       decideAccess({
         share,
@@ -146,8 +146,8 @@ describe("access", () => {
         identity: { email: "ada@example.com" },
         clientIp: "198.51.100.10",
         now: 100,
-      }).reason,
-    ).toBe("ip-denied");
+      }),
+    ).toMatchObject({ reason: "ip-denied" });
     expect(
       decideAccess({
         share,
@@ -155,8 +155,8 @@ describe("access", () => {
         identity: { email: "ada@example.com" },
         clientIp: "203.0.113.10",
         now: 100,
-      }).reason,
-    ).toBe("fail-closed");
+      }),
+    ).toMatchObject({ reason: "fail-closed" });
   });
 });
 
