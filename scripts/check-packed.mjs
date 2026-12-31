@@ -22,6 +22,14 @@ try {
   });
   writeFileSync(join(temp, 'package.json'), JSON.stringify({ name: 'standalone-consumer', private: true, type: 'module' }));
   execFileSync('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', ...tarballs], { cwd: temp, stdio: 'pipe' });
+  if (manifest.name === '@splitin/group-share') {
+    const data = join(temp, 'gateway-data');
+    execFileSync('npm', ['exec', '--offline', '--', 'group-share', 'groups', 'add', 'reviewers', 'reader@example.test'], {
+      cwd: temp, env: { ...process.env, GROUP_SHARE_DATA_DIR: data }, stdio: 'pipe',
+    });
+    const groups = JSON.parse(readFileSync(join(data, 'groups.json'), 'utf8'));
+    assert.deepEqual(groups.reviewers.members, ['reader@example.test']);
+  }
   const specifiers = packages.flatMap(pkg => Object.entries(pkg.exports ?? {}).filter(([key]) => !key.endsWith('.css')).map(([key]) => key === '.' ? pkg.name : pkg.name + key.slice(1)));
   writeFileSync(join(temp, 'imports.mjs'), `import assert from 'node:assert/strict';\nimport {createRequire} from 'node:module';\nconst require=createRequire(import.meta.url);\nfor(const name of ${JSON.stringify(specifiers)}) { assert(Object.keys(await import(name)).length > 0, name); assert(Object.keys(require(name)).length > 0, name); }\n`);
   execFileSync(process.execPath, ['imports.mjs'], { cwd: temp, stdio: 'inherit' });

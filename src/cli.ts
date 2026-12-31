@@ -1,9 +1,8 @@
-#!/usr/bin/env node
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { GroupNotFoundError, GroupShareError } from "./core/errors";
 import { shareUrl } from "./core/label";
+import { codeRelay } from "./identity/code-relay";
 import { EmailCodeIdentity, directoryFromJson } from "./identity/index";
 import { mintShare } from "./server";
 import { FileGroupStore, FileShareStore, defaultDataPaths } from "./store/file";
@@ -129,9 +128,7 @@ async function main(argv = process.argv.slice(2)): Promise<number> {
         const all = await groups.list();
         return all.some((group) => group.members.includes(email));
       },
-      deliverCode: (info) => {
-        process.stderr.write(`[group-share] code for ${info.email} on ${info.label}\n`);
-      },
+      deliverCode: codeRelay(process.env.GROUP_SHARE_DELIVERY_URL, process.env.GROUP_SHARE_DELIVERY_TOKEN),
     });
     await listenGateway(
       {
@@ -157,21 +154,3 @@ async function main(argv = process.argv.slice(2)): Promise<number> {
 }
 
 export { main };
-
-const isDirect = process.argv[1]?.includes("cli");
-if (isDirect) {
-  main().then(
-    (code) => {
-      if (typeof code === "number") process.exitCode = code;
-    },
-    (error) => {
-      const message = error instanceof GroupShareError || error instanceof GroupNotFoundError
-        ? error.message
-        : error instanceof Error
-          ? error.message
-          : String(error);
-      process.stderr.write(`${message}\n`);
-      process.exitCode = 1;
-    },
-  );
-}

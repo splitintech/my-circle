@@ -13,6 +13,7 @@ export interface EmailCodeOptions {
   maxPerWindow?: number;
   now?: () => number;
   isKnown?: (email: string) => boolean | Promise<boolean>;
+  /** A sender can return a promise that resolves once it has accepted the message. */
   deliverCode?: (info: { email: string; label: string; code: string }) => void;
 }
 
@@ -77,28 +78,36 @@ export class EmailCodeIdentity implements IdentityProvider {
     }
     const requested = await this.requestCode(input.label, email);
     if (!requested.ok) {
-      return { type: "html", status: 403, body: signInForm(input.next, requested.error) };
+      return { type: "html", status: requested.status, body: signInForm(input.next, requested.error) };
     }
     return { type: "html", status: 200, body: verifyForm(email, input.next) };
   }
 
-  async requestCode(label: string, email: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  async requestCode(label: string, email: string): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
     const normalized = normalizeEmail(email);
     const known = this.directory.has(normalized) || (await this.opts.isKnown?.(normalized));
     if (!known) {
-      return { ok: false, error: "That address is not in the directory." };
+      return { ok: false, error: "That address is not in the directory.", status: 403 };
     }
     const now = this.now();
     const key = `${label}|${normalized}`;
     const existing = this.challenges.get(key);
     const sent = (existing?.sent ?? []).filter((at) => now - at < this.windowMs);
     if (sent.length >= this.maxPerWindow) {
-      return { ok: false, error: "Too many code requests. Try again later." };
+      return { ok: false, error: "Too many code requests. Try again later.", status: 403 };
     }
     const code = String(randomInt(100000, 1000000));
-    const hash = this.hash(label, normalized, code);
-    this.challenges.set(key, { hash, exp: now + this.ttlMs, sent: [...sent, now] });
-    this.deliverCode?.({ email: normalized, label, code });
+    const pending = { hash: "", exp: 0, sent: [...sent, now] };
+    this.challenges.set(key, pending);
+    try {
+      await this.deliverCode?.({ email: normalized, label, code });
+    } catch {
+      return { ok: false, error: "Code delivery is temporarily unavailable. Try again later.", status: 503 };
+    }
+    if (this.challenges.get(key) === pending) {
+      pending.hash = this.hash(label, normalized, code);
+      pending.exp = now + this.ttlMs;
+    }
     return { ok: true };
   }
 

@@ -36,10 +36,9 @@ This is the canonical standalone source repository. The source package is versio
 The migration does not establish that this version is available on npm. Use the source
 or a locally packed artifact until a registry release is verified.
 
-The bundled CLI is a development starting point: its email-code delivery callback only
-logs a request notice; it does **not** send the code. Configure a real `deliverCode`
-adapter when embedding the gateway. File storage and in-process challenges are local
-implementations; shared production persistence and identity delivery need operator work.
+The bundled CLI can deliver sign-in codes to an operator-configured email relay.
+Embedded gateways can supply their own `deliverCode` callback. The CLI stores groups and
+shares on disk and holds outstanding email challenges in the gateway process.
 
 ## How access works
 
@@ -130,7 +129,8 @@ node dist/cli.js serve
 # node dist/cli.js revoke <label>
 ```
 
-The CLI server's code delivery remains a stub; the example is not a complete recipient-login deployment.
+Set `GROUP_SHARE_DELIVERY_URL` to your trusted email relay to enable recipient sign-in.
+The [operator guide](docs/operator.md) specifies the relay request and acknowledgement.
 
 | Setting | Purpose |
 | --- | --- |
@@ -141,6 +141,7 @@ The CLI server's code delivery remains a stub; the example is not a complete rec
 | `GROUP_SHARE_DEFAULT_CIDRS` | Initial allowed network ranges |
 | `GROUP_SHARE_TRUSTED_PROXIES` | Peers permitted to supply forwarded client IPs |
 | `GROUP_SHARE_DIRECTORY` | Path to a JSON email directory |
+| `GROUP_SHARE_DELIVERY_URL`, `GROUP_SHARE_DELIVERY_TOKEN` | Email relay URL and optional bearer token |
 | `GROUP_SHARE_PORT`, `GROUP_SHARE_HOST` | Listener settings |
 | `GROUP_SHARE_SECURE` | Set `0` only for local HTTP; production uses secure cookies |
 

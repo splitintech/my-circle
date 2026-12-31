@@ -24,6 +24,16 @@ Issue a certificate for `*.share.example.com`. Deeper names such as `label.previ
 | `GROUP_SHARE_DIRECTORY` | JSON list of emails allowed to request a sign-in code (group members are also accepted) |
 | `GROUP_SHARE_PORT` / `GROUP_SHARE_HOST` | Bind address |
 
+### Deliver sign-in codes from the CLI
+
+Set `GROUP_SHARE_DELIVERY_URL` to an HTTPS endpoint operated by your mail team.
+Loopback HTTP is also supported for local testing. If the endpoint requires a bearer
+token, set `GROUP_SHARE_DELIVERY_TOKEN` in the gateway environment. The gateway posts
+JSON with `email`, `label` and `code` fields. Have the relay deliver that code to
+the recipient and return a 2xx response after accepting the message. Keep payloads
+out of relay and proxy logs. A missing, unreachable or rejecting relay gives the
+recipient a retryable HTTP 503. An unacknowledged code cannot be redeemed.
+
 ## Admin: three asks
 
 On the parent host, after the operator token:
