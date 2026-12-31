@@ -71,7 +71,7 @@
     "check:topology": "node scripts/check-gateway-topology.mjs"
   },
   "devDependencies": {
-    "@types/node": "^22.13.10",
+    "@types/node": "^26.6.12",
     "jose": "^6.3.1",
     "oauth4webapi": "^3.8.9",
     "playwright": "1.66.1",
