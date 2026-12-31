@@ -178,7 +178,8 @@ export async function oidcFixture(tls, { clientId, clientSecret, registeredRedir
         assert.equal(params.get("response_type"), "code");
         assert.equal(params.get("scope"), "openid email");
         assert.equal(params.get("code_challenge_method"), "S256");
-        const account = identities[req.headers["x-test-account"]];
+        const loginCookie = /(?:^|;\s*)fixture_login=(ada|lee|outsider)(?:;|$)/.exec(req.headers.cookie ?? "");
+        const account = identities[req.headers["x-test-account"] ?? loginCookie?.[1]];
         assert.ok(account, "The synthetic IdP requires an explicit test account.");
         const code = randomUUID();
         issued.set(code, {

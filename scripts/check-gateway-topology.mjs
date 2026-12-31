@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { client, close, listen, oidcFixture, originFixture, relayFixture, reverseProxy, testTls } from "./fixtures/gateway-topology.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
+const browserTests = process.argv.includes("--browser") ? await import("./fixtures/recipient-browser.mjs") : null;
 const workspace = mkdtempSync(join(tmpdir(), "my-circle-gateway-"));
 const baseDomain = "share.example.test";
 const initialSecret = "fixture-secret-initial";
@@ -212,6 +213,13 @@ try {
   status(await member.request(`https://aaaaaaaaaaaaaaaa.${baseDomain}:${edgePort}/`), 404);
   console.log("Packed CLI: TLS navigation, absolute origin redirect, secure host cookies, two invitees, nonmember and off-network denial.");
 
+  if (browserTests) {
+    const share = mint();
+    await browserTests.checkEmailRecipient({
+      share, domain: baseDomain, tls, mailbox: relay.mailbox, email: identities.ada.email,
+      revoke: () => installed(["revoke", urlLabel(share)]),
+    });
+  }
   relay.accept(false);
   const rejected = status(await member.request(new URL(signInPath, recoveryShare), {
     method: "POST", form: { email: identities.ada.email },
@@ -308,6 +316,9 @@ try {
     sub, redirectUri: registeredRedirect,
   })));
   console.log("Packed CLI: TLS OIDC discovery, fixed registered callback, PKCE token exchange, signed ID token and verified email.");
+  if (browserTests) {
+    await browserTests.checkOidcRecipients({ share: activeShare, domain: baseDomain, tls, issuer: idp.issuer });
+  }
 } finally {
   await stopGateway();
   for (const server of servers.reverse()) await close(server);

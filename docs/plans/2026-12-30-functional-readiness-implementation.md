@@ -63,7 +63,9 @@ Install the candidate gateway/package outside the workspace. If the declared npm
 
 - Run `npm ci`, `npm test`, `npm run build`, `npm run smoke`, and `npm run check:packed`.
 - Run `npm run check:topology` with OpenSSL and IPv4/IPv6 loopback available. It creates a disposable store and temporary TLS certificate, starts the installed gateway and fixtures, tests recipient behavior, then removes them.
-- The [Group Share workflow](../../.github/workflows/ci.yml) runs the same checks on Node.js 22 and 24.
+- Install Chromium with `npx playwright install chromium`, then run `npm run check:topology -- --browser` to add the recipient browser journeys. The [Group Share workflow](../../.github/workflows/ci.yml) runs the topology on Node.js 22 and the browser journeys on Node.js 24.
+
+In Chromium, an invited recipient submitted the email and code forms, reached the original preview URL and received a host-only, Secure, HttpOnly session. Moving that session to the disallowed network returned HTTP 403. Reloading the already-open share after revocation returned HTTP 404. Two fresh browser contexts completed the identity provider’s central callback and returned to the intended share, while a third signed-in account outside the group received HTTP 403. The acceptance run used an isolated TLS certificate and synthetic identities.
 
 ### Toolchain audit
 
