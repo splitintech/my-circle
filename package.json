@@ -14,13 +14,13 @@
   ],
   "author": "SplitInTech, @ojchavan",
   "license": "MIT",
-  "homepage": "https://github.com/splitintech/group-share#readme",
+  "homepage": "https://github.com/splitintech/my-circle#readme",
   "bugs": {
-    "url": "https://github.com/splitintech/group-share/issues"
+    "url": "https://github.com/splitintech/my-circle/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/splitintech/group-share.git"
+    "url": "git+https://github.com/splitintech/my-circle.git"
   },
   "type": "module",
   "sideEffects": false,
@@ -50,8 +50,11 @@
   "files": [
     "dist",
     "examples",
+    "docs/operator.md",
+    "docs/threat-model.md",
     "ui",
     "LICENSE",
+    "licenses",
     "README.md",
     "package.json"
   ],
@@ -64,10 +67,14 @@
     "test:watch": "vitest",
     "smoke": "node examples/local-preview/smoke.mjs",
     "check:packed": "node scripts/check-packed.mjs",
-    "check:migration": "python3 scripts/check-migration.py"
+    "check:migration": "python3 scripts/check-migration.py",
+    "check:topology": "node scripts/check-gateway-topology.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.13.10",
+    "jose": "^6.3.1",
+    "oauth4webapi": "^3.8.9",
+    "tough-cookie": "^6.1.1",
     "tsup": "^8.5.0",
     "typescript": "^5.8.3",
     "vitest": "^3.2.4"

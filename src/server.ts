@@ -1,6 +1,7 @@
 import { GroupNotFoundError } from "./core/errors";
 export { createShareRecord, assertGroupReady } from "./core/share";
 export { handleGatewayRequest, SIGNIN_PATH, VERIFY_PATH, CALLBACK_PATH, safeNextPath, isAdminHost } from "./gateway/handler";
+export type { GatewayAccessEvent, GatewayConfig } from "./gateway/handler";
 export { createGatewayServer, listenGateway } from "./gateway/server";
 export { FileGroupStore, FileShareStore, defaultDataPaths } from "./store/file";
 export { MemoryGroupStore, MemoryShareStore } from "./store/memory";

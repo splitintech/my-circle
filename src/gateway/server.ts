@@ -1,33 +1,25 @@
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { request as httpRequest } from "node:http";
+import { createServer, request as httpRequest, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from "node:http";
 import { request as httpsRequest } from "node:https";
 
-import { handleGatewayRequest, type GatewayConfig, type GatewayRequest } from "./handler";
+import { handleGatewayRequest, type GatewayConfig, type GatewayRequest, type GatewayResponse } from "./handler";
 
-function collect(req: IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    req.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", reject);
-  });
+async function collect(req: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(Buffer.from(chunk));
+  return Buffer.concat(chunks);
 }
 
-function toGatewayRequest(req: IncomingMessage, body: string): GatewayRequest {
-  const headers: Record<string, string | string[] | undefined> = {};
-  for (const [key, value] of Object.entries(req.headers)) {
-    headers[key] = value;
-  }
+function toGatewayRequest(req: IncomingMessage, body: Buffer): GatewayRequest {
   return {
     method: req.method ?? "GET",
     url: req.url ?? "/",
-    headers,
+    headers: req.headers,
     remoteAddress: req.socket.remoteAddress,
-    body,
+    body: body.toString("utf8"),
   };
 }
 
-function proxy(res: ServerResponse, target: { originUrl: string; path: string; method: string; headers: Record<string, string> }, body: string): void {
+function proxy(res: ServerResponse, target: NonNullable<GatewayResponse["proxy"]>, body: Buffer, onFailure: () => void): void {
   const origin = new URL(target.originUrl);
   const transport = origin.protocol === "https:" ? httpsRequest : httpRequest;
   const upstream = transport(
@@ -40,16 +32,40 @@ function proxy(res: ServerResponse, target: { originUrl: string; path: string; m
       headers: { ...target.headers, host: origin.host },
     },
     (up) => {
-      res.writeHead(up.statusCode ?? 502, up.headers);
+      const headers: IncomingHttpHeaders = { ...up.headers, "cache-control": "private, no-store" };
+      if (typeof headers.location === "string") {
+        try {
+          const redirect = new URL(headers.location, new URL(target.path, origin));
+          if (redirect.origin === origin.origin) {
+            const path = redirect.href.slice(redirect.origin.length);
+            headers.location = path.startsWith("//") ? `/.${path}` : path;
+          }
+        } catch {
+          // Preserve locations the gateway could not resolve.
+        }
+      }
+      res.writeHead(up.statusCode ?? 502, headers);
+      up.on("error", () => {
+        onFailure();
+        res.destroy();
+      });
       up.pipe(res);
     },
   );
+  upstream.setTimeout(10_000, () => upstream.destroy());
   upstream.on("error", () => {
-    if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain" });
+    onFailure();
+    if (res.headersSent) {
+      res.destroy();
+      return;
+    }
+    res.writeHead(502, { "content-type": "text/plain", "cache-control": "no-store" });
     res.end("Origin unreachable.");
   });
-  if (target.method !== "GET" && target.method !== "HEAD") upstream.write(body);
-  upstream.end();
+  res.on("close", () => {
+    if (!res.writableFinished) upstream.destroy();
+  });
+  upstream.end(target.method === "GET" || target.method === "HEAD" ? undefined : body);
 }
 
 export function createGatewayServer(config: GatewayConfig) {
@@ -57,8 +73,15 @@ export function createGatewayServer(config: GatewayConfig) {
     try {
       const body = await collect(req);
       const result = await handleGatewayRequest(toGatewayRequest(req, body), config);
+      const access = result.access;
+      let originFailed = false;
+      if (access && config.onAccess) {
+        res.once("finish", () => config.onAccess?.({
+          ...access, outcome: originFailed ? "origin-unreachable" : access.outcome, status: res.statusCode,
+        }));
+      }
       if (result.proxy) {
-        proxy(res, result.proxy, body);
+        proxy(res, result.proxy, body, () => { originFailed = true; });
         return;
       }
       const headers = { ...result.headers };
@@ -66,7 +89,7 @@ export function createGatewayServer(config: GatewayConfig) {
       res.writeHead(result.status, headers);
       res.end(result.body);
     } catch {
-      res.writeHead(500, { "content-type": "text/plain" });
+      if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain", "cache-control": "no-store" });
       res.end("Gateway error.");
     }
   });
@@ -74,7 +97,13 @@ export function createGatewayServer(config: GatewayConfig) {
 
 export function listenGateway(config: GatewayConfig, port: number, host = "127.0.0.1") {
   const server = createGatewayServer(config);
-  return new Promise<{ server: ReturnType<typeof createGatewayServer>; url: string }>((resolve) => {
-    server.listen(port, host, () => resolve({ server, url: `http://${host}:${port}` }));
+  return new Promise<{ server: ReturnType<typeof createGatewayServer>; url: string }>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, host, () => {
+      server.off("error", reject);
+      const actualPort = (server.address() as { port: number }).port;
+      const authority = host.includes(":") ? `[${host}]` : host;
+      resolve({ server, url: `http://${authority}:${actualPort}` });
+    });
   });
 }

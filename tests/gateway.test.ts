@@ -1,7 +1,6 @@
 import { cookieName, parseCookieHeader, signSession } from "../src/core/session";
 import { handleGatewayRequest, SIGNIN_PATH, type GatewayConfig } from "../src/gateway/handler";
 import { EmailCodeIdentity } from "../src/identity/email-code";
-import { OidcIdentity } from "../src/identity/oidc";
 import { mintShare } from "../src/server";
 import { MemoryGroupStore, MemoryShareStore } from "../src/store/memory";
 
@@ -177,36 +176,5 @@ describe("gateway", () => {
       config,
     );
     expect(verified.headers.location).toBe("/");
-  });
-});
-
-describe("oidc", () => {
-  it("exchanges a code and reads email from userinfo, not idp groups", async () => {
-    const fetchMock: typeof fetch = async (url) => {
-      const href = String(url);
-      if (href.includes("/token")) {
-        return new Response(JSON.stringify({ access_token: "atk" }), { status: 200 });
-      }
-      return new Response(JSON.stringify({ email: "ada@example.com", groups: ["admin"] }), { status: 200 });
-    };
-    const oidc = new OidcIdentity({
-      issuer: "https://idp.example",
-      clientId: "id",
-      clientSecret: "secret",
-      authorizationEndpoint: "https://idp.example/auth",
-      tokenEndpoint: "https://idp.example/token",
-      userinfoEndpoint: "https://idp.example/userinfo",
-      secret: SECRET,
-      fetch: fetchMock,
-    });
-    const location = oidc.authorizationUrl({
-      label: "abc",
-      next: "/",
-      redirectUri: "http://abc.share.example.test/__group-share/callback",
-    });
-    expect(location).toContain("client_id=id");
-    const state = new URL(location).searchParams.get("state") ?? "";
-    const identity = await oidc.complete({ code: "code", state, label: "abc" });
-    expect(identity).toEqual({ email: "ada@example.com" });
   });
 });

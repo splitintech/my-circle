@@ -9,10 +9,13 @@ export interface IdentityProvider {
     body: URLSearchParams;
     query: URLSearchParams;
     redirectUri?: string;
+    callback?: boolean;
+    flowCookie?: string;
   }): Promise<IdentityStartResult>;
+  callbackLabel?(query: URLSearchParams): string | null;
 }
 
 export type IdentityStartResult =
   | { type: "html"; status: number; body: string }
-  | { type: "redirect"; location: string }
-  | { type: "identity"; identity: Identity };
+  | { type: "redirect"; location: string; flowCookie?: string }
+  | { type: "identity"; identity: Identity; next?: string };

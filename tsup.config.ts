@@ -7,6 +7,7 @@ export default defineConfig({
     identity: "src/identity/index.ts",
     cli: "src/bin.ts",
   },
+  noExternal: ["oauth4webapi"],
   format: ["esm", "cjs"],
   dts: true,
   sourcemap: true,

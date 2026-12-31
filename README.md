@@ -36,9 +36,9 @@ This is the canonical standalone source repository. The source package is versio
 The migration does not establish that this version is available on npm. Use the source
 or a locally packed artifact until a registry release is verified.
 
-The bundled CLI can deliver sign-in codes to an operator-configured email relay.
-Embedded gateways can supply their own `deliverCode` callback. The CLI stores groups and
-shares on disk and holds outstanding email challenges in the gateway process.
+The bundled CLI supports an operator-configured email relay or OpenID Connect. Embedded
+gateways can supply their own `deliverCode` callback. The CLI stores groups and shares
+on disk and keeps outstanding identity challenges in the gateway process.
 
 ## How access works
 
@@ -56,7 +56,7 @@ The admin page runs on the parent host. It asks **Who**, **Where** (upstream URL
 **How long** (1, 7 or 30 days), then opens the device share sheet or offers a copy link.
 The simple flow uses the `default` group, updates its membership and seeds its allowed
 network from the operator IP when needed. Advanced controls expose other groups, CIDRs
-and revocation. Recipients use the generated subdomain and email-code sign-in.
+and revocation. Recipients use the generated subdomain and the configured sign-in method.
 
 ## Quick start from source
 
@@ -129,8 +129,9 @@ node dist/cli.js serve
 # node dist/cli.js revoke <label>
 ```
 
-Set `GROUP_SHARE_DELIVERY_URL` to your trusted email relay to enable recipient sign-in.
-The [operator guide](docs/operator.md) specifies the relay request and acknowledgement.
+For email sign-in, set `GROUP_SHARE_DELIVERY_URL` to your email relay. For OpenID Connect, set
+`GROUP_SHARE_IDENTITY=oidc` and configure your issuer and client. Follow the callback registration
+and proxy setup steps in the [operator guide](docs/operator.md).
 
 | Setting | Purpose |
 | --- | --- |
@@ -142,15 +143,18 @@ The [operator guide](docs/operator.md) specifies the relay request and acknowled
 | `GROUP_SHARE_TRUSTED_PROXIES` | Peers permitted to supply forwarded client IPs |
 | `GROUP_SHARE_DIRECTORY` | Path to a JSON email directory |
 | `GROUP_SHARE_DELIVERY_URL`, `GROUP_SHARE_DELIVERY_TOKEN` | Email relay URL and optional bearer token |
-| `GROUP_SHARE_PORT`, `GROUP_SHARE_HOST` | Listener settings |
+| `GROUP_SHARE_PORT`, `GROUP_SHARE_HOST` | Internal listener settings |
+| `GROUP_SHARE_PUBLIC_PORT` | Optional external port for minted links and OIDC callbacks |
+| `GROUP_SHARE_OIDC_ISSUER`, `GROUP_SHARE_OIDC_CLIENT_ID`, `GROUP_SHARE_OIDC_CLIENT_SECRET` | OpenID Connect client configuration |
+| `GROUP_SHARE_ACCESS_LOG` | Set `1` for structured recipient access events |
 | `GROUP_SHARE_SECURE` | Set `0` only for local HTTP; production uses secure cookies |
 
 ## Deployment and operations
 
 Provide a wildcard DNS record and TLS certificate for `*.share.example.com`, plus the
 parent admin host. Configure trusted proxy ranges explicitly. Production cookies use
-`Secure`, `HttpOnly`, `SameSite=Lax` and the `__Host-` prefix. Supply real email delivery
-and a suitable store implementation before expecting production recipient access.
+`Secure`, `HttpOnly`, `SameSite=Lax` and the `__Host-` prefix. Configure the actual
+relay or identity provider and a persistent data store for recipient access.
 
 See [operator guide](docs/operator.md), [threat model](docs/threat-model.md) and
 [security policy](SECURITY.md). Revoking a share disables its gateway link; it does not
@@ -164,10 +168,11 @@ remove the upstream app or replace that app's authorization.
 - `src/ui`, `ui`: admin and recipient pages/assets.
 - `tests`, `examples`: behavioral tests and local demonstrations.
 
-Run `npm test`, `npm run build`, `npm run smoke` and `npm run check:packed`.
-The packed-consumer check installs the actual tarball into a fresh project and checks
-its public imports and CLI. Publishing stays disabled until repository-specific npm
-trusted publishing is configured and a release is deliberately enabled.
+Run `npm test`, `npm run build`, `npm run smoke`, `npm run check:packed` and
+`npm run check:topology`. The topology check uses OpenSSL and IPv4/IPv6 loopback
+ports to test the packed CLI, reverse proxy, upstream, mail relay and OIDC provider.
+Publishing stays disabled until npm trusted publishing is configured and
+a release is deliberately enabled.
 
 ## Contributing and provenance
 

@@ -2,11 +2,15 @@ import { ipInCidrs } from "./cidr";
 import { isInvited } from "./email";
 import type { AccessDecision, Group, Identity, Share } from "./types";
 
+export function shareInactiveReason(share: Share | null | undefined, now: number) {
+  if (!share) return "share-missing";
+  if (share.revokedAt != null && share.revokedAt <= now) return "share-revoked";
+  if (share.expiresAt != null && share.expiresAt <= now) return "share-expired";
+  return null;
+}
+
 export function shareIsLive(share: Share | null | undefined, now: number): share is Share {
-  if (!share) return false;
-  if (share.revokedAt != null && share.revokedAt <= now) return false;
-  if (share.expiresAt != null && share.expiresAt <= now) return false;
-  return true;
+  return shareInactiveReason(share, now) === null;
 }
 
 export function decideAccess(input: {

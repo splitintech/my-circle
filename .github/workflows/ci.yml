@@ -22,4 +22,5 @@ jobs:
       - run: npm run build
       - run: npm run smoke
       - run: npm run check:packed
+      - run: npm run check:topology
       - run: python3 scripts/check-migration.py

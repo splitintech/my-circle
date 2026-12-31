@@ -1,3 +1,4 @@
+import { parseCidr } from "../core/cidr";
 import { resolveClientIp } from "../core/client-ip";
 import { normalizeEmail } from "../core/email";
 import { EmptyCidrListError, EmptyInviteListError, GroupNotFoundError, GroupShareError } from "../core/errors";
@@ -34,7 +35,7 @@ function header(headers: GatewayRequest["headers"], name: string): string | unde
   return value;
 }
 
-function protocol(config: GatewayConfig, req: GatewayRequest): "http" | "https" {
+function protocol(config: GatewayConfig): "http" | "https" {
   if (config.shareProtocol) return config.shareProtocol;
   return config.secureCookies ? "https" : "http";
 }
@@ -43,8 +44,7 @@ function mintedUrl(label: string, config: GatewayConfig, req: GatewayRequest): s
   const host = (header(req.headers, "host") ?? config.baseDomain).split(":")[0];
   const portPart = (header(req.headers, "host") ?? "").split(":")[1];
   const base = host === "127.0.0.1" || host === "localhost" || host === "::1" ? config.baseDomain : host;
-  const url = shareUrl(label, base, protocol(config, req));
-  return portPart ? `${url}:${portPart}` : url;
+  return shareUrl(label, base, protocol(config), config.publicPort ?? (portPart ? Number(portPart) : undefined));
 }
 
 function errorMessage(error: unknown): string {
@@ -95,7 +95,8 @@ async function seedCidrs(
     forwardedFor: header(req.headers, "x-forwarded-for"),
     trustedProxies: config.trustedProxies,
   });
-  if (clientIp) defaults.push(`${clientIp}/32`);
+  const operatorCidr = clientIp ? parseCidr(clientIp) : null;
+  if (operatorCidr) defaults.push(`${operatorCidr.ip}/${operatorCidr.prefix}`);
 
   if (defaults.length === 0) {
     throw new EmptyCidrListError();
